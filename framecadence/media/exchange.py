@@ -10,7 +10,8 @@ from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from .pixels import HEADER, ppm, render
-from ..conform.project import Project, Reel, Shot, RASTER_HEIGHT, RASTER_WIDTH, rational, validate
+from ..conform.project import (Project, Reel, Seam, Shot, RASTER_HEIGHT, RASTER_WIDTH,
+                               rational, validate)
 
 PROJECT_SCHEMA = "framecadence.project/1"
 REFERENCE_SCHEMA = "framecadence.reference/1"
@@ -20,15 +21,38 @@ def json_bytes(data):
     return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
+def _reel_record(reel):
+    record = dict(asdict(reel), fps=str(reel.fps))
+    # Projects without a seam keep the original eight-key workfile shape.
+    if reel.seam is None:
+        record.pop("seam", None)
+    return record
+
+
 def encode_project(project):
     return json_bytes({
         "schema": PROJECT_SCHEMA,
         "title": project.title,
         "fps": str(project.fps),
-        "reels": [dict(asdict(reel), fps=str(reel.fps)) for reel in project.reels],
+        "reels": [_reel_record(reel) for reel in project.reels],
         "shots": [dict(asdict(shot), start=str(shot.start), speed=str(shot.speed))
                   for shot in project.shots],
     })
+
+
+def _decode_seam(item):
+    seam_data = item.get("seam")
+    if isinstance(seam_data, dict):
+        payload = dict(seam_data)
+        payload["cadence"] = tuple(payload.get("cadence", ()))
+        return Seam(**payload)
+    if type(seam_data) is int:
+        return Seam(at=seam_data, cadence=tuple(item.get("seam_cadence", ())))
+    anchor = item.get("seam_at", item.get("seam_frame"))
+    if anchor is not None:
+        tail = item.get("seam_cadence", item.get("cadence_after", ()))
+        return Seam(at=anchor, cadence=tuple(tail))
+    return None
 
 
 def decode_project(data):
@@ -36,12 +60,18 @@ def decode_project(data):
         row = json.loads(data)
         if row["schema"] != PROJECT_SCHEMA:
             raise ValueError("Unrecognized project schema.")
-        reels = tuple(Reel(**dict(item, fps=rational(item["fps"]),
-                                  cadence=tuple(item.get("cadence", ()))))
-                      for item in row["reels"])
+        reels = []
+        for item in row["reels"]:
+            record = dict(item)
+            record["fps"] = rational(item["fps"])
+            record["cadence"] = tuple(item.get("cadence", ()))
+            seam = _decode_seam(item)
+            if seam is not None:
+                record["seam"] = seam
+            reels.append(Reel(**record))
         shots = tuple(Shot(**dict(item, start=rational(item["start"]),
                                   speed=rational(item["speed"]))) for item in row["shots"])
-        project = Project(row["title"], rational(row["fps"]), reels, shots)
+        project = Project(row["title"], rational(row["fps"]), tuple(reels), shots)
     except (KeyError, TypeError, UnicodeError) as error:
         raise ValueError("Incomplete or malformed FrameCadence project.") from error
     return validate(project)

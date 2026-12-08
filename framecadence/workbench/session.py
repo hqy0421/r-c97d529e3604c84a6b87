@@ -2,7 +2,8 @@
 
 from ..media.exchange import export_reference, load_project, save_project
 from ..conform.mapping import Timeline
-from ..conform.project import put_shot, roll_cut, update_reel, validate
+from ..conform.project import (Reel, put_shot, remove_reel_seam, roll_cut,
+                               set_reel_seam, update_reel, validate)
 
 
 class Session:
@@ -47,6 +48,43 @@ class Session:
     def write_reel(self, reel):
         candidate = update_reel(self.project, reel)
         self._commit(candidate, self.cursor)
+
+    def set_seam(self, reel_id, at, cadence=()):
+        """Add or move a reel seam through the validated reel transaction.
+
+        If the adjustment makes an existing shot exceed the available source,
+        validation raises before the session is replaced, so the previous
+        interpretation and every existing picture stay in effect.
+        """
+        candidate = set_reel_seam(self.project, reel_id, at, cadence)
+        self._commit(candidate, self.cursor)
+        return candidate
+
+    def write_seam(self, reel_or_id=None, at=None, cadence=(), *, reel=None, reel_id=None):
+        """Commit a seam edit in either calling style.
+
+        Accepts a prepared seam-bearing ``Reel`` (like :meth:`write_reel`) or
+        coordinates ``(reel_id, seam_frame, tail_cadence)``.
+        """
+        if isinstance(reel_or_id, Reel) or reel is not None:
+            target = reel if reel is not None else reel_or_id
+            candidate = update_reel(self.project, target)
+        else:
+            target_id = reel_id if reel_id is not None else reel_or_id
+            candidate = set_reel_seam(self.project, target_id, at, cadence)
+        self._commit(candidate, self.cursor)
+        return candidate
+
+    def add_seam(self, reel_id, at, cadence=()):
+        return self.set_seam(reel_id, at, cadence)
+
+    def adjust_seam(self, reel_id, at, cadence=()):
+        return self.set_seam(reel_id, at, cadence)
+
+    def clear_seam(self, reel_id):
+        candidate = remove_reel_seam(self.project, reel_id)
+        self._commit(candidate, self.cursor)
+        return candidate
 
     def roll(self, left_id, delta):
         candidate = roll_cut(self.project, left_id, delta)

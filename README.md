@@ -9,28 +9,42 @@ Requires Python 3.10 or later with Tk 8.6. On Debian or Ubuntu install `python3-
 ```sh
 python3 -B -m framecadence
 python3 -B -m framecadence examples/gate-check.json
+python3 -B -m framecadence examples/seam.json
 ```
 
-The default project, **Station light study**, combines 24000/1001 fps film, a progressive 25 fps reel, and a bottom-first 24 fps reel, on a 30000/1001 fps program. **Gate edge check** exercises an odd capture-field tail and a 50 fps source.
+The default project, **Station light study**, combines 24000/1001 fps film, a progressive 25 fps reel, and a bottom-first 24 fps reel, on a 30000/1001 fps program. **Gate edge check** exercises an odd capture-field tail and a 50 fps source. **Seam study** is one reel referenced by three shots whose rhythm changes at a native-frame seam.
 
 ## Work a cut
 
 1. Enter program frame **2** and choose **Go**. The program image uses alternating rows from reel A film frames 1 and 2. The adjacent source panel shows an unmixed film frame. **Next** and **Previous** change only that source panel.
 2. Choose **Next cut**. The first frame of *crossing* is 20. Click *canopy* in the cut list, enter **2** beside **Roll following cut by**, and choose **Roll**. The cut moves to 22. From 22 onward the right shot retains its original source addresses. A roll that exhausts a source or empties a shot leaves the current project intact.
 3. With *crossing* active, edit **Speed ×** or the native source-in and choose **Apply shot**. The editor accepts fractions like `3/2`. To append a shot, choose **New shot** and give it a distinct ID.
-4. On **Reel cadence**, select a reel and edit its repeating field counts or its first field. Setting a blank cycle makes it progressive. Native source-ins remain numeric addresses in the newly interpreted reel and the change is validated across all the reel's shots. Film, field and program addresses are all zero-based.
+4. On **Reel cadence**, select a reel and edit its repeating field counts or its first field. Setting a blank cycle makes it progressive. Native source-ins remain numeric addresses in the newly interpreted reel and the change is validated across all the reel's shots. Film, field and program addresses are all zero-based. The same tab adds a **Seam at film frame** and a **New rhythm after seam**: a seam joins a second repeating cycle at one native cell. **Apply seam** commits the whole reel form; **Clear seam** returns the reel to one cycle.
 5. **Save project** writes a JSON workfile. **Export frame** writes a ZIP with `reference.ppm` and `reference.json`. The record includes exact clocks, the shot, the reel, a digest of the editable project, scan rows by field parity and the image digest. **Inspect reference** checks the recorded image digest and shows the raster. Open a saved project to reconstruct the cut list and edit again.
 
 A program slot samples from the left edge of its time interval. Each shot advances by the reel's native clock rate × speed / program fps. A progressive reel has one native tick per film frame. A repeated-field reel has one native tick per capture field and a transport rate based on the mean field count in its cycle. The integer part of the address selects the first field and the following tick provides the opposite scan lines. At the end of a reel, an unmatched field is completed from the same film frame and marked as tail fill. Output implied by this model is a conform reference image, not a decoded or broadcast-ready video stream.
+
+### Reel seams
+
+A reel can carry one **seam** anchored at a native film frame `at`, with its own repeating field-count cycle `cadence` for the frames from `at` onward. The seam is an interpretation boundary over one continuous strip:
+
+- Native film-cell numbers stay consecutive across the join; the tail never restarts at frame 0.
+- Every field tick before `at` resolves exactly as under the reel's original cycle, so shots and pictures before the seam are unchanged.
+- From frame `at` on, occurrence counting starts at the head item of the new cycle (`cadence[0]`), and the new cycle repeats with its own partial tail rule at the reel end.
+- Physical field parity is the alternating top/bottom chain of global capture-field ordinals anchored by the reel's first field. It continues through the seam; the new rhythm does not reset parity.
+- The reel's available tick count is the sum of the two regions' counts. Every seam edit (adding, moving, re-rhythming or clearing) goes through the same validated reel transaction as a cadence edit. If a moved seam would make an existing shot sample past the available material, the edit is rejected with the validation error and the session keeps the previous seam interpretation and rendered frames.
+
+A seam is stored in the workfile as `"seam": {"at": <native frame>, "cadence": [2, 3]}` on the reel; projects without a seam keep the original reel record shape.
 
 ## Checks
 
 ```sh
 python3 -B -m unittest discover -s tests -p 'test_*.py' -v
 xvfb-run -a -s '-screen 0 1280x900x24' python3 -B -m unittest discover -s tests -p desktop_flow.py -v
+xvfb-run -a -s '-screen 0 1280x900x24' python3 -B -m unittest discover -s tests -p desktop_seam_flow.py -v
 ```
 
-The first check needs no display. The second opens Tk and drives the editing, seeking and export controls. On a graphical desktop run its Python command directly.
+The first check needs no display. The second opens Tk and drives the editing, seeking and export controls. The seam flow drives the seam controls, including the rejected overflow adjustment. On a graphical desktop run its Python command directly.
 
 ## Colour proof desk
 

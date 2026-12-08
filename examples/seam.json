@@ -1,0 +1,50 @@
+{
+  "schema": "framecadence.project/1",
+  "title": "Seam study · joined rhythms",
+  "fps": "25",
+  "reels": [
+    {
+      "id": "S",
+      "label": "Joined reel · two repeating rhythms",
+      "fps": "24",
+      "frames": 16,
+      "palette": "amber",
+      "seed": 11,
+      "cadence": [
+        2,
+        3
+      ],
+      "first": "top",
+      "seam": {
+        "at": 8,
+        "cadence": [
+          3,
+          2
+        ]
+      }
+    }
+  ],
+  "shots": [
+    {
+      "id": "head",
+      "reel_id": "S",
+      "start": "0",
+      "length": 6,
+      "speed": "1"
+    },
+    {
+      "id": "join",
+      "reel_id": "S",
+      "start": "18",
+      "length": 6,
+      "speed": "1"
+    },
+    {
+      "id": "tail",
+      "reel_id": "S",
+      "start": "30",
+      "length": 5,
+      "speed": "1"
+    }
+  ]
+}

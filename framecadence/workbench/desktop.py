@@ -6,7 +6,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..media.exchange import read_reference
 from ..media.pixels import ppm, raster, render
-from ..conform.project import Shot, rational
+from ..conform.project import Seam, Shot, rational
 
 INK = "#172129"
 PAPER = "#edf0ed"
@@ -173,15 +173,28 @@ class Workbench:
         self.shot_button = ttk.Button(shot_tab, text="Apply shot", command=self.apply_shot)
         self.shot_button.grid(row=5, column=1, sticky="e", pady=4)
         ttk.Button(shot_tab, text="New shot", command=self.new_shot).grid(row=5, column=0, sticky="w")
-        self.reel_form = {key: tk.StringVar() for key in ("id", "cadence", "first")}
+        self.reel_form = {key: tk.StringVar() for key in
+                          ("id", "cadence", "first", "seam_at", "seam_cadence")}
         self.reel_chooser = self._form_row(reel_tab, 0, "Source reel", self.reel_form["id"], key=True)
         self.reel_chooser.bind("<<ComboboxSelected>>", lambda event: self.load_reel_form(self.reel_form["id"].get()))
         self._form_row(reel_tab, 1, "Fields per film frame", self.reel_form["cadence"])
         self._form_row(reel_tab, 2, "First field", self.reel_form["first"], key=True)["values"] = ("top", "bottom")
-        ttk.Label(reel_tab, text="Enter 2 and 3 counts separated by spaces.\nLeave blank for progressive frames.").grid(
-            row=3, column=0, columnspan=2, sticky="w", pady=4)
-        self.reel_button = ttk.Button(reel_tab, text="Apply reel", command=self.apply_reel)
-        self.reel_button.grid(row=4, column=1, sticky="e")
+        self._form_row(reel_tab, 3, "Seam at film frame", self.reel_form["seam_at"])
+        self._form_row(reel_tab, 4, "New rhythm after seam", self.reel_form["seam_cadence"])
+        ttk.Label(reel_tab, text=(
+            "Enter 2 and 3 counts separated by spaces; a blank cycle is progressive.\n"
+            "The seam frame is the first frame of the new rhythm (blank = no seam).\n"
+            "Field parity stays continuous along the whole strip.")).grid(
+            row=5, column=0, columnspan=2, sticky="w", pady=4)
+        reel_actions = ttk.Frame(reel_tab)
+        reel_actions.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        self.clear_seam_button = ttk.Button(reel_actions, text="Clear seam",
+                                            command=self.clear_seam_form)
+        self.clear_seam_button.pack(side="left")
+        self.reel_button = ttk.Button(reel_actions, text="Apply reel", command=self.apply_reel)
+        self.reel_button.pack(side="right")
+        self.seam_button = ttk.Button(reel_actions, text="Apply seam", command=self.apply_reel)
+        self.seam_button.pack(side="right", padx=(0, 6))
 
     def _form_row(self, parent, row, label, variable, key=False):
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", padx=(0, 10), pady=2)
@@ -324,6 +337,8 @@ class Workbench:
         self.reel_form["id"].set(reel.id)
         self.reel_form["cadence"].set(" ".join(map(str, reel.cadence)))
         self.reel_form["first"].set(reel.first)
+        self.reel_form["seam_at"].set("" if reel.seam is None else str(reel.seam.at))
+        self.reel_form["seam_cadence"].set(" ".join(map(str, reel.seam_cadence)))
 
     def _perform(self, action, message):
         try:
@@ -345,13 +360,32 @@ class Workbench:
             self.refresh(sync_editors=True)
         self._perform(update, "Shot applied.")
 
+    def _parse_form_seam(self):
+        anchor_text = self.reel_form["seam_at"].get().strip()
+        if not anchor_text:
+            return None
+        anchor = int(anchor_text)
+        counts = tuple(int(value) for value in self.reel_form["seam_cadence"].get().split())
+        return Seam(at=anchor, cadence=counts)
+
     def apply_reel(self):
         def update():
             reel = self.session.project.reel(self.selected_reel)
             counts = tuple(int(value) for value in self.reel_form["cadence"].get().split())
-            self.session.write_reel(replace(reel, cadence=counts, first=self.reel_form["first"].get()))
+            seam = self._parse_form_seam()
+            self.session.write_reel(replace(reel, cadence=counts,
+                                            first=self.reel_form["first"].get(), seam=seam))
             self.refresh(sync_editors=True)
         self._perform(update, "Reel interpretation applied to every use.")
+
+    def clear_seam_form(self):
+        def update():
+            self.reel_form["seam_at"].set("")
+            self.reel_form["seam_cadence"].set("")
+            reel = self.session.project.reel(self.selected_reel)
+            self.session.write_reel(replace(reel, seam=None))
+            self.refresh(sync_editors=True)
+        self._perform(update, "Seam removed; the original rhythm runs through the reel.")
 
     def apply_roll(self, event=None):
         def update():
